@@ -1,0 +1,87 @@
+
+name: Crear ARK NEXUS.exe (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        working-directory: ark-nexus-windows
+
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Ejecutar pruebas del núcleo
+        run: python -m unittest discover -s tests
+
+      - name: Autoprueba de la interfaz
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python run.py --selftest selftest-source.txt
+          Get-Content selftest-source.txt
+
+      - name: Construir ARK NEXUS.exe
+        run: >
+          pyinstaller --noconfirm --clean --windowed
+          --name "ARK NEXUS"
+          --icon assets/icon.ico
+          --add-data "assets;assets"
+          --add-data "plugins;plugins"
+          --collect-submodules openpyxl
+          run.py
+
+      - name: Autoprueba del ejecutable
+        continue-on-error: true
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath "dist/ARK NEXUS/ARK NEXUS.exe" -ArgumentList "--selftest","$PWD/selftest-exe.txt" -Wait -PassThru
+          if (Test-Path selftest-exe.txt) {
+            Get-Content selftest-exe.txt
+          } else {
+            Write-Host "El ejecutable no escribió resultado"
+          }
+          exit $p.ExitCode
+
+      - name: Comprimir ejecutable
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/ARK NEXUS" -DestinationPath "ARK-NEXUS-Windows.zip"
+
+      - name: Guardar artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARK-NEXUS-Windows
+          path: |
+            ark-nexus-windows/ARK-NEXUS-Windows.zip
+            ark-nexus-windows/selftest-*.txt
+
+      - name: Publicar en Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ark-nexus-windows/ARK-NEXUS-Windows.zip
