@@ -1,0 +1,76 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        working-directory: ark-nexus
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v6
+
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      - name: Compilar aplicación Windows x64
+        shell: pwsh
+        run: >-
+          python -m PyInstaller --noconfirm --clean --windowed
+          --name "ARK NEXUS"
+          --workpath build/work --distpath dist
+          --add-data "assets;assets"
+          --add-data "plugins;plugins"
+          --collect-all PySide6
+          --collect-all shiboken6
+          --collect-all openpyxl
+          --collect-all cryptography
+          run.py
+
+      - name: Empaquetar versión portable
+        shell: pwsh
+        run: |
+          $app = "dist/ARK NEXUS"
+          if (!(Test-Path "$app/ARK NEXUS.exe")) { throw "No se generó ARK NEXUS.exe" }
+          $package = "dist/ARK-NEXUS-Windows-x64"
+          New-Item -ItemType Directory -Path $package -Force | Out-Null
+          Copy-Item -Path "$app/*" -Destination $package -Recurse -Force
+          Copy-Item -Path "WINDOWS.md" -Destination "$package/LEEME-WINDOWS.txt" -Force
+          Compress-Archive -Path $package -DestinationPath "dist/ARK-NEXUS-Windows-x64.zip" -CompressionLevel Optimal -Force
+
+      - name: Publicar artefacto descargable
+        uses: actions/upload-artifact@v5
+        with:
+          name: ARK-NEXUS-Windows-x64
+          path: ark-nexus/dist/ARK-NEXUS-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Adjuntar ZIP a una versión de GitHub
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" "dist/ARK-NEXUS-Windows-x64.zip" `
+            --title "ARK NEXUS $env:GITHUB_REF_NAME" `
+            --notes-file WINDOWS.md
