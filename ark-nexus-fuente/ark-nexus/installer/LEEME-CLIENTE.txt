@@ -1,0 +1,20 @@
+ARK NEXUS - Contabilidad personal y de negocio (Windows 64 bits)
+================================================================
+
+Versión portable: no necesita instalación.
+1. Extrae TODA la carpeta del ZIP donde quieras (no muevas "ARK NEXUS.exe" fuera de ella).
+2. Abre "ARK NEXUS.exe".
+3. La primera vez aparece el asistente de bienvenida.
+
+Si Windows muestra "Windows protegió su PC", pulsa "Más información" y luego "Ejecutar de todas formas".
+
+DÓNDE QUEDAN TUS DATOS
+- Perfiles y reportes: C:\Users\TU_USUARIO\ARK-NEXUS (o la carpeta que elijas al empezar).
+- Ajustes: %APPDATA%\ARK NEXUS
+Haz copias de seguridad desde Ajustes -> Perfiles -> Respaldar.
+
+ACTUALIZAR
+Reemplaza la carpeta de la aplicación por la nueva. Tus datos no se tocan.
+
+DESINSTALAR
+Borra la carpeta de la aplicación. Tus datos NO se borran.
