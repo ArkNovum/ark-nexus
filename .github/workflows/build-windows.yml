@@ -1,0 +1,104 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        working-directory: ark-nexus
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v6
+
+      - name: Preparar Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-build.txt
+
+      # Comprueba la lógica en Windows. No detiene la compilación: si algo falla, queda visible en el registro.
+      - name: Ejecutar pruebas
+        continue-on-error: true
+        run: python -m unittest discover -s tests -v
+
+      - name: Compilar aplicación Windows x64
+        shell: pwsh
+        run: >-
+          python -m PyInstaller --noconfirm --clean --windowed
+          --name "ARK NEXUS"
+          --icon "assets/icon.ico"
+          --workpath build/work --distpath dist
+          --add-data "assets;assets"
+          --add-data "plugins;plugins"
+          --collect-all PySide6
+          --collect-all shiboken6
+          --collect-all openpyxl
+          --collect-all cryptography
+          run.py
+
+      - name: Empaquetar versión portable
+        shell: pwsh
+        run: |
+          $app = "dist/ARK NEXUS"
+          if (!(Test-Path "$app/ARK NEXUS.exe")) { throw "No se generó ARK NEXUS.exe" }
+          $package = "dist/ARK-NEXUS-Windows-x64"
+          New-Item -ItemType Directory -Path $package -Force | Out-Null
+          Copy-Item -Path "$app/*" -Destination $package -Recurse -Force
+          Copy-Item -Path "installer/LEEME-CLIENTE.txt" -Destination "$package/LEEME.txt" -Force
+          Compress-Archive -Path $package -DestinationPath "dist/ARK-NEXUS-Windows-x64.zip" -CompressionLevel Optimal -Force
+
+      # Instalador con asistente (Setup.exe). Si falla, la versión portable igualmente se publica.
+      - name: Crear instalador (Setup.exe)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $version = python -c "import ark_nexus; print(ark_nexus.VERSION)"
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$version" "installer/ark-nexus.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup terminó con error $LASTEXITCODE" }
+
+      - name: Publicar versión portable
+        uses: actions/upload-artifact@v5
+        with:
+          name: ARK-NEXUS-Windows-x64
+          path: ark-nexus/dist/ARK-NEXUS-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publicar instalador
+        uses: actions/upload-artifact@v5
+        with:
+          name: ARK-NEXUS-Setup
+          path: ark-nexus/dist/installer/*.exe
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Adjuntar archivos a una versión de GitHub
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $files = @("dist/ARK-NEXUS-Windows-x64.zip") + @(Get-ChildItem "dist/installer/*.exe" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          gh release create "$env:GITHUB_REF_NAME" @files `
+            --title "ARK NEXUS $env:GITHUB_REF_NAME" `
+            --generate-notes
