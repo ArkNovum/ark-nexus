@@ -14,12 +14,19 @@ jobs:
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
-    defaults:
-      run:
-        working-directory: ark-nexus
     steps:
       - name: Descargar el código
         uses: actions/checkout@v6
+
+      # Funciona si subiste la carpeta «ark-nexus» completa o su contenido directamente a la raíz del repositorio.
+      - name: Localizar el proyecto
+        shell: pwsh
+        run: |
+          if (Test-Path "ark-nexus/run.py") { $app = "ark-nexus" }
+          elseif (Test-Path "run.py") { $app = "." }
+          else { throw "No se encontró run.py. Sube el contenido del proyecto ARK NEXUS al repositorio." }
+          "APP=$app" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Proyecto en: $app"
 
       - name: Preparar Python
         uses: actions/setup-python@v7
@@ -27,16 +34,19 @@ jobs:
           python-version: "3.12"
 
       - name: Instalar dependencias
+        working-directory: ${{ env.APP }}
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-build.txt
 
       # Comprueba la lógica en Windows. No detiene la compilación: si algo falla, queda visible en el registro.
       - name: Ejecutar pruebas
+        working-directory: ${{ env.APP }}
         continue-on-error: true
         run: python -m unittest discover -s tests -v
 
       - name: Compilar aplicación Windows x64
+        working-directory: ${{ env.APP }}
         shell: pwsh
         run: >-
           python -m PyInstaller --noconfirm --clean --windowed
@@ -52,6 +62,7 @@ jobs:
           run.py
 
       - name: Empaquetar versión portable
+        working-directory: ${{ env.APP }}
         shell: pwsh
         run: |
           $app = "dist/ARK NEXUS"
@@ -64,6 +75,7 @@ jobs:
 
       # Instalador con asistente (Setup.exe). Si falla, la versión portable igualmente se publica.
       - name: Crear instalador (Setup.exe)
+        working-directory: ${{ env.APP }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -79,7 +91,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: ARK-NEXUS-Windows-x64
-          path: ark-nexus/dist/ARK-NEXUS-Windows-x64.zip
+          path: ${{ env.APP }}/dist/ARK-NEXUS-Windows-x64.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -87,11 +99,12 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: ARK-NEXUS-Setup
-          path: ark-nexus/dist/installer/*.exe
+          path: ${{ env.APP }}/dist/installer/*.exe
           if-no-files-found: warn
           retention-days: 30
 
       - name: Adjuntar archivos a una versión de GitHub
+        working-directory: ${{ env.APP }}
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
