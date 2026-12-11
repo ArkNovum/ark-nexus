@@ -18,13 +18,20 @@ jobs:
       - name: Descargar el código
         uses: actions/checkout@v6
 
-      # Funciona si subiste la carpeta «ark-nexus» completa o su contenido directamente a la raíz del repositorio.
+      # Busca el proyecto en cualquier carpeta del repositorio (donde estén run.py y la carpeta ark_nexus).
       - name: Localizar el proyecto
         shell: pwsh
         run: |
-          if (Test-Path "ark-nexus/run.py") { $app = "ark-nexus" }
-          elseif (Test-Path "run.py") { $app = "." }
-          else { throw "No se encontró run.py. Sube el contenido del proyecto ARK NEXUS al repositorio." }
+          $hit = Get-ChildItem -Path . -Recurse -Filter run.py -File -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName "ark_nexus") -PathType Container } |
+            Select-Object -First 1
+          if (-not $hit) {
+            Write-Host "Contenido del repositorio:"
+            Get-ChildItem -Path . -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } | ForEach-Object { $_.FullName }
+            throw "No se encontró run.py junto a la carpeta ark_nexus. Sube el proyecto ARK NEXUS completo al repositorio."
+          }
+          $app = (Resolve-Path -Relative $hit.DirectoryName) -replace '\\', '/'
           "APP=$app" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Proyecto en: $app"
 
